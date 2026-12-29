@@ -97,14 +97,54 @@ db?.auth.getSession().then(({data:{session}})=>{ if(!session) return; const u=se
 const key = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const today = () => key(new Date());
 const save = () => { try{ localStorage.setItem("planner:"+user.email, JSON.stringify(data)) }catch(e){ alert("Could not save. Browser storage may be full.") } };
-function start(u){
+async function start(u){
   user=u;
+  data=null;
   try{ data=JSON.parse(localStorage.getItem("planner:"+u.email)) }catch(e){}
   data=data||{tasks:[],goals:[],habits:[{t:"Read 20 pages",days:{}},{t:"Stretch",days:{}}],workout:[],water:{},journal:{}};
   if(!data.ml){ data.ml={}; for(const d in data.water) data.ml[d]=Math.round(data.water[d]*29.5735) }
   data.target=data.target||2000; data.mins=data.mins||25; data.sessions=data.sessions||{}; data.mood=data.mood||{};
+  await loadCloud();
   left=data.mins*60; jDate=today();
   $("#auth").style.display="none"; $("#app").style.display="block"; render(true);
+}
+let cloudReady=false, busy=false;
+const taskFields='id,title,scheduled_at,status,reminder_enabled';
+function fromCloud(r){
+  const dt=new Date(r.scheduled_at), parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(dt);
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return {id:r.id,t:r.title,d:`${p.year}-${p.month}-${p.day}`,time:r.reminder_enabled?`${p.hour}:${p.minute}`:'',done:r.status==='completed'};
+}
+function schedule(x){
+  const m=x.time?mins(x.time):0;
+  if(m<0||m>=1440||!Number.isFinite(m)) throw Error('Invalid task time');
+  return new Date(`${x.d}T${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}:00+05:30`).toISOString();
+}
+async function loadCloud(){
+  try{
+    const {data:rows,error}=await db.from('planner_tasks').select(taskFields).order('scheduled_at').limit(1000);
+    if(error) throw error;
+    const old=data.tasks.filter(x=>!x.id);
+    if(old.length){
+      localStorage.setItem('planner-task-backup:'+user.email,JSON.stringify(old));
+      if(confirm(`Import ${old.length} local tasks to your cloud account? A local backup will be retained.`)){
+        const payload=old.map(x=>({title:x.t,scheduled_at:schedule(x),status:x.done?'completed':'pending',reminder_enabled:!!x.time,call_enabled:false}));
+        const {data:added,error}=await db.from('planner_tasks').insert(payload).select(taskFields);
+        if(error) throw error;
+        rows.push(...added);
+      }
+    }
+    data.tasks=rows.filter(r=>r.status!=='cancelled').map(fromCloud); cloudReady=true; save();
+  }catch(e){cloudReady=false; alert('Cloud tasks unavailable: '+e.message+'. Task editing is disabled until you reload successfully.');}
+}
+async function taskAction(fn){
+  if(!cloudReady||busy){alert('Cloud tasks are unavailable or syncing. Please wait or reload.');return;}
+  busy=true;
+  try{await fn();save();render();}catch(e){alert('Task not saved: '+e.message);}finally{busy=false;}
+}
+async function updateTask(x,patch){
+  const {data:r,error}=await db.from('planner_tasks').update(patch).eq('id',x.id).select(taskFields).single();
+  if(error)throw error; Object.assign(x,fromCloud(r));
 }
 const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const color = t => /gym|run|swim|walk|workout/i.test(t)?"#64ffd0":/call|meet|dinner|coffee/i.test(t)?"#c3a6ff":"#69d8ff";
@@ -170,16 +210,20 @@ function tick(){
 }
 setInterval(()=>user&&tick(),1000);
 const stop = () => { timer=false };
-function addTasks(text,d){
-  text.split(/,| and then /).map(s=>s.trim()).filter(Boolean).forEach(s=>{
+async function addTasks(text,d){
+  const tasks=text.split(/,| and then /).map(s=>s.trim()).filter(Boolean).map(s=>{
     const m=s.match(/\s*\bat (\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i);
-    data.tasks.push({t:m?s.replace(m[0],""):s,time:m?m[1]:"",d,done:false});
+    return {t:m?s.replace(m[0],""):s,time:m?m[1]:"",d};
+  });
+  await taskAction(async()=>{
+    const {data:rows,error}=await db.from('planner_tasks').insert(tasks.map(x=>({title:x.t,scheduled_at:schedule(x),reminder_enabled:!!x.time,call_enabled:false}))).select(taskFields);
+    if(error)throw error;data.tasks.push(...rows.map(fromCloud));
   });
 }
 document.addEventListener("submit",e=>{
   e.preventDefault();
   const l=e.target.dataset.l, f=Object.fromEntries(new FormData(e.target)), v=f.t.trim(); if(!v) return;
-  if(l==="tasks") addTasks(v,f.d||today());
+  if(l==="tasks"){ addTasks(v,f.d||today()); return; }
   else if(l==="habits") data.habits.push({t:v,days:{}});
   else data[l].push({t:v,done:false,d:l==="workout"?today():"",...(f.cat&&{cat:f.cat,due:f.due}),...(f.m&&{m:f.m})});
   save(); render();
@@ -202,6 +246,10 @@ document.addEventListener("click",async e=>{
   const {a,l,i,t,n,d,m}=b.dataset, day=today();
   if(a==="out"){ await db.auth.signOut(); location.reload(); return }
   if(a==="tab") tab=t;
+  if(l==="tasks" && (a==="tick"||a==="del")){
+    const x=data.tasks[i]; if(!x)return;
+    await taskAction(async()=>{if(a==="tick") await updateTask(x,{status:x.done?"pending":"completed",completed_at:x.done?null:new Date().toISOString()}); else {const {data:r,error}=await db.from("planner_tasks").delete().eq("id",x.id).select("id").single();if(error)throw error;data.tasks.splice(data.tasks.indexOf(x),1);}});return;
+  }
   if(a==="tick"){ const x=data[l][i]; l==="habits"?x.days[day]=!x.days[day]:x.done=!x.done }
   if(a==="del") data[l].splice(i,1);
   if(a==="water") data.ml[day]=Math.max(0,(data.ml[day]||0)+ +n);
@@ -214,7 +262,7 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("dragstart",e=>{const x=e.target.closest?.("[data-drag]"); if(x) e.dataTransfer.setData("text/plain","task:"+x.dataset.drag)});
 document.addEventListener("dragover",e=>{ if(e.target.closest?.("[data-day]")) e.preventDefault() });
-document.addEventListener("drop",e=>{const c=e.target.closest?.("[data-day]"), v=e.dataTransfer.getData("text/plain"); if(!c||!v.startsWith("task:")) return; e.preventDefault(); data.tasks[v.slice(5)].d=c.dataset.day; save(); render()});
+document.addEventListener("drop",e=>{const c=e.target.closest?.("[data-day]"), v=e.dataTransfer.getData("text/plain"); if(!c||!v.startsWith("task:")) return; e.preventDefault(); const x=data.tasks[v.slice(5)]; if(x) taskAction(()=>updateTask(x,{scheduled_at:schedule({...x,d:c.dataset.day})}))});
 
 // Glass reflections and tilt
 const mouse={x:0,y:0};
