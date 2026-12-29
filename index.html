@@ -41,6 +41,7 @@ nav button{border:0;background:none;display:grid;justify-items:center;font-size:
 nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:450px){nav button{padding:7px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:850px){html,body{overflow-x:clip;min-height:100dvh}#app{width:100%;min-height:100dvh;padding:calc(16px + env(safe-area-inset-top)) 14px calc(110px + env(safe-area-inset-bottom))}#view{min-width:0}.bento{grid-template-columns:minmax(0,1fr)}.bento>*{grid-column:1;min-width:0}.glass{padding:18px}nav.glass{position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));translate:none;transform:none!important;max-width:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;padding:6px!important;z-index:100}nav button{min-width:0;padding:8px 0;font-size:clamp(9px,2.6vw,12px);white-space:nowrap;min-height:48px}nav button:hover{transform:none}.week{grid-template-columns:minmax(0,1fr);overflow:visible}.week .glass{min-height:0;padding:18px}.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;overflow:visible}.days>div{min-width:0;padding:8px 1px;font-size:.85rem}.days small{font-size:.7rem}.item span{min-width:0;overflow-wrap:break-word}.item i{flex:none}input,select,textarea{font-size:16px;max-width:100%}form.row input:first-child{flex:1 1 120px}textarea{min-height:240px}}
 </style></head><body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <section id="auth"><div class="glass in">
@@ -103,7 +104,7 @@ async function start(u){
   try{ data=JSON.parse(localStorage.getItem("planner:"+u.email)) }catch(e){}
   data=data||{tasks:[],goals:[],habits:[{t:"Read 20 pages",days:{}},{t:"Stretch",days:{}}],workout:[],water:{},journal:{}};
   if(!data.ml){ data.ml={}; for(const d in data.water) data.ml[d]=Math.round(data.water[d]*29.5735) }
-  data.target=data.target||2000; data.mins=data.mins||25; data.sessions=data.sessions||{}; data.mood=data.mood||{};
+  data.target=4000; data.mins=data.mins||25; data.sessions=data.sessions||{}; data.mood=data.mood||{};
   await loadCloud();
   left=data.mins*60; jDate=today();
   $("#auth").style.display="none"; $("#app").style.display="block"; render(true);
@@ -175,7 +176,7 @@ function render(anim){
     +card("s8","Plan your day",adder("tasks","Gym at 6pm, call Sam at 9pm")+`<p style="margin-top:14px"><small>${next?`Next: ${esc(next.x.t)} at ${esc(next.x.time)}`:"One small step is enough to get moving."}</small></p>`)
     +card("s4","Today’s score",`<div class="ring" style="--p:${score(d)}%;width:130px">${score(d)}%</div><small>${done} of ${t.length} tasks done</small>`)
     +card("s5","Timeline",rows(d)||"<small>Nothing planned yet.</small>")
-    +card("s3","Water",`<div class="row" style="justify-content:center"><div class="vessel"><div class="water" style="height:${Math.min(ml/data.target,1)*100}%"></div></div></div><p style="text-align:center">${(ml/1000).toFixed(2)} L of ${(data.target/1000).toFixed(2)} L</p><div class="row" style="justify-content:center"><button data-a="water" data-n="-250">−250</button><button data-a="water" data-n="250">+250 ml</button></div><label><small>Target (ml) </small><input type="number" id="target" min="250" step="250" value="${data.target}" style="width:100%"></label>`)
+    +card("s3","Water",`<div class="row" style="justify-content:center"><div class="vessel"><div class="water" style="height:${Math.min(ml/data.target,1)*100}%"></div></div></div><p style="text-align:center">${(ml/1000).toFixed(2)} L of ${(data.target/1000).toFixed(2)} L</p><div class="row" style="justify-content:center"><button data-a="water" data-n="-250">−250</button><button data-a="water" data-n="250">+250 ml</button></div><small style="display:block;text-align:center;margin-top:8px">Daily goal: 4 L</small>`)
     +card("s4","Focus",`<div class="ring ${timer?"live":""}" id="ring" style="--p:${100-left/(data.mins*60)*100}%"><span id="clock">${clock()}</span></div><div class="row" style="justify-content:center"><button class="go" data-a="focus">${timer?"Pause":left<data.mins*60?"Resume":"Start"}</button><button data-a="reset">Reset</button><input type="number" id="mins" min="1" max="180" value="${data.mins}" aria-label="Focus minutes" style="width:80px"></div><p style="text-align:center"><small>${data.sessions[d]||0} sessions completed today</small></p>`)
     +card("s5","Habits",data.habits.map((x,i)=>item("habits",i,x.t,x.days[d])).join("")+adder("habits","New habit"))
     +card("s7","This week",strip())
