@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aurora Planner 2027</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:Figtree,system-ui,sans-serif;color:#eefff6;background:#060d1a;min-height:100vh}
+.sky{position:fixed;inset:0;z-index:-1;overflow:hidden;background:linear-gradient(#08142a,#0a1f2a 60%,#060d1a)}
+.sky i{position:absolute;width:90vw;height:55vh;border-radius:50%;filter:blur(60px);animation:drift 14s ease-in-out infinite alternate}
+.sky i:nth-child(1){background:#1fe06a;opacity:.55;left:-20vw;top:0;rotate:18deg}
+.sky i:nth-child(2){background:#35f2c0;opacity:.3;left:25vw;top:15vh;rotate:-25deg;animation-delay:-6s}
+.sky i:nth-child(3){background:#5b4bd6;opacity:.35;right:-30vw;top:-10vh;animation-delay:-3s}
+.sky svg{position:absolute;bottom:0;width:100%;height:55vh}
+@keyframes drift{to{transform:translate(12vw,6vh) scale(1.15)}}
+@media(prefers-reduced-motion:reduce){.sky i{animation:none}}
+.glass{background:rgba(10,28,30,.45);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(180,255,220,.22);border-radius:22px;padding:18px}
+input,textarea,button,select{font:inherit;color:inherit;border-radius:14px;border:1px solid rgba(180,255,220,.25);background:rgba(0,0,0,.25);padding:11px 14px}
+button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #6dffc4}
+.go{background:#6dffc4;color:#052318;font-weight:600;border:0}
+.row{display:flex;gap:8px;align-items:center}.row input{flex:1;min-width:0}
+h1{font-weight:300;font-size:clamp(2rem,6vw,3.8rem)}h2{font-size:1.1rem;margin-bottom:10px}
+small{opacity:.7}
+#auth{min-height:100vh;display:grid;place-items:center;padding:20px}
+#auth .glass{width:min(390px,100%);display:grid;gap:12px}
+#app{display:none;max-width:1150px;margin:auto;padding:20px 16px 100px}
+nav{position:fixed;bottom:12px;left:50%;translate:-50%;display:flex;gap:4px;padding:6px;z-index:2}
+nav button{border:0;background:none;padding:9px 12px}nav button.on{background:rgba(109,255,196,.22)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-top:16px}
+.week{display:grid;gap:8px;grid-template-columns:repeat(7,minmax(105px,1fr));overflow-x:auto;margin-top:16px}
+.week .glass{padding:10px}
+.item{display:flex;gap:9px;padding:7px 0;align-items:center}.item span{flex:1;overflow-wrap:anywhere}
+.item.done span{text-decoration:line-through;opacity:.55}
+.item button{padding:0;width:24px;height:24px;border-radius:50%;flex:none}
+.item.done .tick{background:#6dffc4;color:#052318}
+.item .x{border:0;background:none;opacity:.5}
+.cup{width:70px;height:110px;border:2px solid #cfefff;border-top:0;border-radius:0 0 16px 16px;display:flex;align-items:flex-end;overflow:hidden}
+.cup div{width:100%;background:#4aa8ff;transition:height .4s}
+.big{font-size:2.6rem;font-weight:300}
+textarea{width:100%;min-height:320px}
+</style></head><body>
+<div class="sky"><i></i><i></i><i></i><svg viewBox="0 0 100 40" preserveAspectRatio="none"><path fill="#14263a" d="M0 26 12 18 20 23 34 12 45 25 58 20 72 6 83 22 92 17 100 22V40H0Z"/><path fill="#07111f" d="M0 34 18 27 33 33 52 25 68 34 86 28 100 33V40H0Z"/></svg></div>
+
+<section id="auth"><div class="glass">
+<h2>Plan your 2027</h2>
+<button id="google">Continue with Google</button>
+<small>or sign in with an email code</small>
+<input id="name" placeholder="Your name" autocomplete="name">
+<input id="email" type="email" placeholder="Email address" autocomplete="email">
+<button class="go" id="send">Send code</button>
+<div id="step2" hidden class="row"><input id="code" inputmode="numeric" maxlength="8" placeholder="Code from email"><button class="go" id="verify">Verify</button></div>
+<small id="msg" role="status"></small>
+</div></section>
+
+<main id="app"><div id="view"></div><nav class="glass"></nav></main>
+
+<script>
+// 1. Paste your Supabase project URL and anon (publishable) key here
+const SUPABASE_URL = "https://vxnpbskgplydrxsuoebg.supabase.co";
+const SUPABASE_KEY = "sb_publishable_2pQXaqXLb2r12JLadArH4w_DhrXv5GU";
+
+const $ = s => document.querySelector(s);
+const db = SUPABASE_URL && SUPABASE_KEY ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+let user, data, demoCode, tab = "Today", timer, left = 25*60;
+const msg = t => $("#msg").textContent = t;
+if (!db) msg("Demo mode: codes show on screen and no email is sent.");
+
+$("#google").onclick = async () => {
+  if (!db) return msg("Google sign-in needs your Supabase keys first.");
+  const {error} = await db.auth.signInWithOAuth({provider:"google", options:{redirectTo:location.origin+location.pathname}});
+  if (error) msg(error.message);
+};
+$("#send").onclick = async () => {
+  const name = $("#name").value.trim(), email = $("#email").value.trim();
+  if (!name || !$("#email").checkValidity() || !email) return msg("Enter your name and a valid email.");
+  if (db) {
+    msg("Sending…");
+    const {error} = await db.auth.signInWithOtp({email, options:{data:{full_name:name}}});
+    if (error) return msg(error.message);
+    msg("Code sent. Check your inbox and spam folder.");
+  } else {
+    demoCode = String(Math.floor(100000+Math.random()*900000));
+    msg("Demo code: " + demoCode);
+  }
+  $("#step2").hidden = false;
+};
+$("#verify").onclick = async () => {
+  const name = $("#name").value.trim(), email = $("#email").value.trim(), token = $("#code").value.trim();
+  if (!db) {
+    if (token !== demoCode) return msg("That code doesn’t match. Try again.");
+    return start({email, name});
+  }
+  const {data:r, error} = await db.auth.verifyOtp({email, token, type:"email"});
+  if (error) return msg(error.message);
+  await db.auth.updateUser({data:{full_name:name}});
+  start({email, name});
+};
+if (db) db.auth.getSession().then(({data:{session}}) => {
+  if (!session) return;
+  const u = session.user, m = u.user_metadata;
+  start({email:u.email, name:m.full_name || m.name || u.email.split("@")[0]});
+});
+
+const key = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const today = () => key(new Date());
+const save = () => { try { localStorage.setItem("planner:"+user.email, JSON.stringify(data)) } catch(e){} };
+function start(u) {
+  user = u;
+  try { data = JSON.parse(localStorage.getItem("planner:"+u.email)) } catch(e){}
+  data = data || {tasks:[], goals:[], habits:[{t:"Read 20 pages",days:{}},{t:"Stretch",days:{}}], workout:[], water:{}, journal:{}};
+  $("#auth").style.display = "none"; $("#app").style.display = "block";
+  render();
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const item = (list, i, t, done, extra="") => `<div class="item ${done?"done":""}"><button class="tick" data-a="tick" data-l="${list}" data-i="${i}" aria-label="Mark done">${done?"✓":""}</button><span>${esc(t)} <small>${extra}</small></span><button class="x" data-a="del" data-l="${list}" data-i="${i}" aria-label="Delete">✕</button></div>`;
+const adder = (list, hint) => `<form class="row" data-l="${list}"><input placeholder="${hint}" aria-label="${hint}" required><button class="go">Add</button></form>`;
+const tasksOn = d => data.tasks.map((x,i)=>x.d===d ? item("tasks",i,x.t,x.done,x.time) : "").join("");
+const card = (h, body) => `<div class="glass"><h2>${h}</h2>${body}</div>`;
+
+function render() {
+  const now = new Date(), d = today(), hr = now.getHours(), w = data.water[d] || 0;
+  let html = "";
+  if (tab==="Today") {
+    html = `<small>${now.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})}</small>
+    <h1>Good ${hr<12?"morning":hr<17?"afternoon":"evening"}, ${esc(user.name)}</h1>
+    <div class="glass" style="margin-top:16px">${adder("tasks","Type your day: gym at 8pm, call Sam at 9pm")}</div>
+    <div class="grid">
+    ${card("Today", tasksOn(d) || "<small>Nothing yet. Add your first plan above.</small>")}
+    ${card("Water", `<div class="row" style="gap:20px"><div class="cup"><div style="height:${Math.min(w/64,1)*100}%"></div></div><div><div class="big">${w}</div><small>of 64 oz</small><br><button data-a="water" data-n="8">+8</button> <button data-a="water" data-n="-8">−8</button></div></div>`)}
+    ${card("Habits", data.habits.map((h,i)=>item("habits",i,h.t,h.days[d])).join("") + adder("habits","New habit"))}
+    ${card("Focus", `<div class="big" id="clock">${clock()}</div><button class="go" data-a="focus">${timer?"Pause":"Start"}</button> <button data-a="reset">Reset</button>`)}
+    </div>`;
+  } else if (tab==="Week") {
+    const mon = new Date(now); mon.setDate(now.getDate() - (now.getDay()+6)%7);
+    html = `<h1>Your week</h1><div class="week">` + [...Array(7)].map((_,n) => {
+      const x = new Date(mon); x.setDate(mon.getDate()+n);
+      return card(x.toLocaleDateString(undefined,{weekday:"short",day:"numeric"}), tasksOn(key(x)) + `<button data-a="plan" data-d="${key(x)}">+ Add</button>`);
+    }).join("") + `</div>`;
+  } else if (tab==="Goals") {
+    html = `<h1>What you want from 2027</h1><div class="grid">${card("Goals", data.goals.map((g,i)=>item("goals",i,g.t,g.done)).join("") + adder("goals","Add a goal: read 12 books"))}</div>`;
+  } else if (tab==="Workout") {
+    html = `<h1>Workout log</h1><div class="grid">${card("Sets", data.workout.map((g,i)=>item("workout",i,g.t,g.done,g.d)).join("") + adder("workout","bench 185 x 5"))}</div>`;
+  } else {
+    html = `<h1>Journal</h1><div class="glass" style="margin-top:16px"><textarea id="journal" aria-label="Today’s journal" placeholder="How did today go?">${esc(data.journal[d]||"")}</textarea><small>Saves as you type</small></div>`;
+  }
+  $("#view").innerHTML = html;
+  $("nav").innerHTML = ["Today","Week","Goals","Workout","Journal"].map(t=>`<button data-a="tab" data-t="${t}" class="${t===tab?"on":""}">${t}</button>`).join("") + `<button data-a="out">Sign out</button>`;
+}
+const clock = () => Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
+const stop = () => { clearInterval(timer); timer = null };
+
+// "gym at 8pm, call Sam" becomes two tasks
+function addTasks(text, d) {
+  text.split(/,| and then /).map(s=>s.trim()).filter(Boolean).forEach(s => {
+    const m = s.match(/\s*\bat (\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i);
+    data.tasks.push({t: m ? s.replace(m[0],"") : s, time: m ? m[1] : "", d, done:false});
+  });
+}
+document.addEventListener("submit", e => {
+  e.preventDefault();
+  const l = e.target.dataset.l, v = e.target.querySelector("input").value.trim();
+  if (!v) return;
+  if (l==="tasks") addTasks(v, today());
+  else data[l].push(l==="habits" ? {t:v,days:{}} : {t:v,done:false,d:l==="workout"?today():""});
+  save(); render();
+});
+document.addEventListener("input", e => { if (e.target.id==="journal") { data.journal[today()] = e.target.value; save() } });
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const {a,l,i,t,n,d} = b.dataset, day = today();
+  if (a==="tab") tab = t;
+  if (a==="tick") { const x = data[l][i]; l==="habits" ? x.days[day] = !x.days[day] : x.done = !x.done }
+  if (a==="del") data[l].splice(i,1);
+  if (a==="water") data.water[day] = Math.max(0,(data.water[day]||0) + +n);
+  if (a==="plan") { const v = prompt("What’s the plan?"); if (v) addTasks(v,d) }
+  if (a==="reset") { stop(); left = 25*60 }
+  if (a==="focus") {
+    if (timer) stop();
+    else timer = setInterval(() => { left = Math.max(0,left-1); if ($("#clock")) $("#clock").textContent = clock(); if (!left) { stop(); render() } }, 1000);
+  }
+  if (a==="out") { if (db) await db.auth.signOut(); stop(); location.reload(); return }
+  save(); render();
+});
+</script></body></html>
