@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "Aurora Planner 2027",
+  "short_name": "Aurora",
+  "description": "Your 2027, planned under the northern lights.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080C18",
+  "theme_color": "#080C18",
+  "lang": "en"
+}
