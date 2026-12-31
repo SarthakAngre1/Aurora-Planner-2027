@@ -1,3 +1,5 @@
+// Aurora Planner Service Worker
+
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -68,10 +70,4 @@ self.addEventListener("notificationclick", (event) => {
       return self.clients.openWindow(target.href);
     })
   );
-});self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
 });
